@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Rail walk lab</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #e8edf5;
+        --muted: #93a1b5;
+        --panel: #131b26;
+        --line: #26334a;
+        --track: #7dd3fc;
+        --foot: #fbbf24;
+        --cross: #f472b6;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at 20% 0%, #1d2a3d, #0a1017 60%);
+        color: var(--ink);
+        font:
+          15px/1.5 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      main {
+        display: grid;
+        gap: 1.25rem;
+        max-width: 980px;
+        padding: 1.25rem;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        letter-spacing: 0.01em;
+      }
+      p.lead {
+        margin: 0;
+        max-width: 68ch;
+        color: var(--muted);
+      }
+      .stage {
+        position: relative;
+        aspect-ratio: 4 / 3;
+        min-height: 280px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--panel);
+      }
+      .stage canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .stage figcaption {
+        position: absolute;
+        left: 0.75rem;
+        bottom: 0.6rem;
+        margin: 0;
+        padding: 0.3rem 0.5rem;
+        border-radius: 6px;
+        background: #0a1017cc;
+        color: var(--muted);
+        font-size: 0.78rem;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .legend li {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+      }
+      .swatch {
+        width: 0.9rem;
+        height: 0.9rem;
+        border-radius: 999px;
+        border: 1.5px solid currentColor;
+      }
+      .swatch.hollow {
+        color: var(--muted);
+        background: transparent;
+      }
+      .swatch.solid {
+        color: var(--foot);
+        background: var(--foot);
+      }
+      .swatch.cross {
+        border-radius: 0;
+        border: 0;
+        background:
+          linear-gradient(
+            45deg,
+            transparent 42%,
+            var(--cross) 42% 58%,
+            transparent 58%
+          ),
+          linear-gradient(
+            -45deg,
+            transparent 42%,
+            var(--cross) 42% 58%,
+            transparent 58%
+          );
+      }
+      .sheet {
+        display: grid;
+        gap: 1rem;
+      }
+      .sheet h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      .readings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 0.75rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .reading {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 0.75rem 0.9rem;
+        background: #0d141d;
+      }
+      .reading .label {
+        display: block;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .reading .value {
+        display: block;
+        margin-top: 0.15rem;
+        font:
+          600 1.45rem/1.2 ui-monospace,
+          "SFMono-Regular",
+          Menlo,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .reading .where {
+        display: block;
+        margin-top: 0.3rem;
+        color: var(--muted);
+        font:
+          0.82rem/1.4 ui-monospace,
+          "SFMono-Regular",
+          Menlo,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .note {
+        margin: 0;
+        padding: 0.8rem 0.9rem;
+        border-left: 3px solid var(--cross);
+        border-radius: 8px;
+        background: #0d141d;
+        color: var(--muted);
+      }
+      .note strong {
+        color: var(--ink);
+      }
+      .note code {
+        color: var(--cross);
+        font:
+          0.9em ui-monospace,
+          "SFMono-Regular",
+          Menlo,
+          monospace;
+      }
+      .anchors {
+        margin: 0;
+        color: var(--muted);
+        font:
+          0.82rem/1.6 ui-monospace,
+          "SFMono-Regular",
+          Menlo,
+          monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Rail walk lab</h1>
+        <p class="lead">
+          One cubic Bezier is pulled through four anchor points — (0,0), (0,3),
+          (1,3) and (4,0). The ruler is laid along the bent rail, so the walk is
+          measured by distance, not by the curve's parameter. The lamp hangs at
+          the half-length point, not at the parameter half.
+        </p>
+      </header>
+
+      <figure class="stage">
+        <canvas
+          id="stage"
+          role="img"
+          aria-label="A bent rail from (0,0) over (0,3) and (1,3) down to (4,0), with hollow anchors, a solid point at ruler distance 2, a cross at the parameter half, and a second solid point at half the rail's length, which lies to the right of the cross."
+        ></canvas>
+        <figcaption>
+          Plan view — x to the right, y upwards, both in rail units.
+        </figcaption>
+      </figure>
+
+      <ul class="legend">
+        <li>
+          <span class="swatch hollow"></span> hollow — the four pull points
+        </li>
+        <li><span class="swatch solid"></span> solid — ruler distance 2</li>
+        <li><span class="swatch solid"></span> solid — half the path length</li>
+        <li>
+          <span class="swatch cross"></span> cross — parameter half (reference
+          only)
+        </li>
+      </ul>
+
+      <section class="sheet">
+        <h2>Measurement sheet</h2>
+        <ul class="readings">
+          <li class="reading">
+            <span class="label">Rail length — total</span>
+            <span class="value" id="total"></span>
+            <span class="where" id="total-where"></span>
+          </li>
+          <li class="reading">
+            <span class="label">Landing — ruler distance 2</span>
+            <span class="value" id="walked"></span>
+            <span class="where" id="walked-where"></span>
+          </li>
+          <li class="reading">
+            <span class="label">Landing — half the path</span>
+            <span class="value" id="half"></span>
+            <span class="where" id="half-where"></span>
+          </li>
+        </ul>
+
+        <p class="note">
+          <strong>For the crew, not for the lamp.</strong> Pulling the curve
+          through its parameter to one half drops at <code>(0.875, 2.25)</code>.
+          That is the parameter half, not the half-length point: the ruler has
+          not yet reached 3.2806 there — it still has a stretch to go. The lamp
+          hangs on the solid half-path point at <code>(1.4783, 2.0798)</code>,
+          which is to the right of that cross. The cross is drawn for reference
+          and is never used to hang the lamp.
+        </p>
+
+        <p class="anchors" id="anchors"></p>
+      </section>
+    </main>
+    <script src="./dist/pts.min.js"></script>
+    <script>
+      const padding = 0.6;
+      const bounds = { x0: -0.35, x1: 4.35, y0: -0.35, y1: 3.35 };
+
+      const canvas = document.querySelector("#stage");
+      const space = new Pts.CanvasSpace(canvas).setup({
+        bgcolor: "#131b26",
+        resize: true,
+        retina: true,
+      });
+
+      // `arcLength`, `pointAtDistance` and `lengthAt` do not need a step count:
+      // the walk is solved against the curve's true length, not a sampled
+      // polyline, so the sheet's numbers stay put at any canvas size.
+      const anchors = Pts.Group.fromArray([
+        [0, 0],
+        [0, 3],
+        [1, 3],
+        [4, 0],
+      ]);
+
+      const length = Pts.Curve.arcLength(anchors);
+      const walked = Pts.Curve.pointAtDistance(anchors, 2).point;
+      const half = Pts.Curve.lengthAt(anchors, 0.5).point;
+      const parameterHalf = Pts.Curve.bezier(anchors, 2)[1]; // t = 0.5
+      const sampled = Pts.Curve.bezier(anchors, 240);
+
+      // The form arrives with the space's rendering context; getForm before
+      // then would hand back a form without a context.
+      let form = null;
+
+      // World coordinates (rail units) -> canvas pixels.
+      const scale = () => {
+        const s = Math.min(
+          space.size.x / (bounds.x1 - bounds.x0),
+          space.size.y / (bounds.y1 - bounds.y0),
+        );
+        return {
+          s,
+          x: (x) => (x - bounds.x0) * s + padding * 0.5,
+          y: (y) => space.size.y - ((y - bounds.y0) * s + padding * 0.5),
+        };
+      };
+
+      const fmt = (n) => n.toFixed(4);
+
+      function draw() {
+        form.reset();
+        const t = scale();
+        const px = (p) => [t.x(p[0]), t.y(p[1])];
+
+        // rail: the sampled Bezier, drawn as one polyline
+        form.strokeOnly("#7dd3fc", 3, "round").line(sampled.map(px));
+
+        // ruler guides: faint drops from each reading down to the axis
+        for (const p of [walked, half]) {
+          const at = px(p);
+          form.strokeOnly("#ffffff22", 1).line([[at[0], t.y(bounds.y0)], at]);
+        }
+
+        // hollow anchors at the four pull points
+        for (const p of anchors) {
+          const at = px(p);
+          form.strokeOnly("#c7d2e2", 1.5).point(at, 7, "circle");
+        }
+
+        // cross at the parameter half: reference only, never the lamp
+        const cross = px(parameterHalf);
+        const reach = 8;
+        form
+          .strokeOnly("#f472b6", 2.5)
+          .line([
+            [cross[0] - reach, cross[1] - reach],
+            [cross[0] + reach, cross[1] + reach],
+          ])
+          .line([
+            [cross[0] - reach, cross[1] + reach],
+            [cross[0] + reach, cross[1] - reach],
+          ]);
+
+        // solid foot at ruler distance 2
+        const w = px(walked);
+        form.fillOnly("#fbbf24").point(w, 5, "circle");
+        form.strokeOnly("#0a1017", 1.5).point(w, 5, "circle");
+
+        // solid lamp point at half the path length
+        const h = px(half);
+        form.fillOnly("#34d399").point(h, 6, "circle");
+        form.strokeOnly("#0a1017", 1.5).point(h, 6, "circle");
+
+        // labels next to the two solids and the cross
+        form
+          .fillOnly("#e8edf5")
+          .font(12, undefined, undefined, undefined, "ui-monospace, monospace");
+        form.text([h[0] + 10, h[1] - 10], "half path");
+        form.text([w[0] + 10, w[1] + 16], "ruler 2");
+        form
+          .fillOnly("#f472b6")
+          .text([cross[0] + 10, cross[1] - 8], "param half");
+      }
+
+      // The form arrives with the space's rendering context; getForm before
+      // then would hand back a form without a context.
+      space.add({
+        start: () => {
+          form = space.getForm();
+        },
+        resize: () => {
+          form = form || space.getForm();
+        },
+        animate: (time, ftime, currentSpace) => {
+          form = form || currentSpace.getForm();
+          draw();
+        },
+      });
+      space.play();
+
+      // measurement sheet: length, then the two landings. The last line notes
+      // the parameter half, which is not a landing and must not hang the lamp.
+      const pair = (p) => `(${fmt(p[0])}, ${fmt(p[1])})`;
+      document.querySelector("#total").textContent = fmt(length);
+      document.querySelector("#total-where").textContent =
+        "straight span 4 → the bent rail runs 2.5611 longer";
+      document.querySelector("#walked").textContent =
+        "2.0000 → " + pair(walked);
+      document.querySelector("#walked-where").textContent =
+        "walked along the rail from (0, 0)";
+      document.querySelector("#half").textContent =
+        fmt(length / 2) + " → " + pair(half);
+      document.querySelector("#half-where").textContent =
+        "the lamp hangs here, on the length midpoint";
+      document.querySelector("#anchors").textContent =
+        "Reference — parameter half (t = 0.5) at (0.8750, 2.2500): a cross, not a landing, and never used for the lamp. Pull points in order: (0, 0), (0, 3), (1, 3), (4, 0).";
+
+      // expose the readings for page-level checks; the lamp point is `half`,
+      // and `parameterHalf` is the point that must not be used for the lamp
+      canvas.dataset.length = String(length);
+      canvas.dataset.walked = `${walked[0]},${walked[1]}`;
+      canvas.dataset.half = `${half[0]},${half[1]}`;
+      canvas.dataset.parameterHalf = `${parameterHalf[0]},${parameterHalf[1]}`;
+    </script>
+  </body>
+</html>

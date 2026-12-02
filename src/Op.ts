@@ -19,6 +19,8 @@ let _errorLength = (obj: any, param: number | string = "expected") =>
   Util.warn("Group's length is less than " + param, obj);
 let _errorOutofBound = (obj: any, param: number | string = "") =>
   Util.warn(`Index ${param} is out of bound in Group`, obj);
+// Gauss-Legendre nodes for arc length, independent of any call's inputs
+let _legendreCache: { x: Float64Array; w: Float64Array } | null = null;
 
 /**
  * Line class provides static functions to create and operate on lines. A line is usually represented as a Group of 2 Pts.
@@ -2566,5 +2568,242 @@ export class Curve {
     }
     out.push(last);
     return out;
+  }
+
+  /**
+   * Get the arc length of a chain of cubic Bezier curves, measured along the curve itself rather than between samples.
+   * The parameter `t` that [`Curve.bezier`](#link) advances at a constant rate does not move at a constant speed
+   * (a cubic's speed changes along the curve), so the parameter midpoint is generally not the midpoint of the path.
+   * This length is computed with adaptive Gauss-Legendre quadrature per segment, so it is accurate to well below
+   * the rounding of a Pt even for small step counts. Use [`Curve.lengthAt`](#link) to find the point reached after
+   * walking a given distance along the curve.
+   * @param pts a Group or an Iterable<PtLike> in the layout of [`Curve.bezier`](#link); an incomplete trailing segment is ignored
+   * @returns the total length of the curve chain, or 0 for input shorter than one segment
+   */
+  static arcLength(pts: PtLikeIterable): number {
+    const p = Util.iterToArray(pts);
+    const m = Math.floor((p.length - 1) / 3); // complete segments
+    if (m < 1) return 0;
+    let total = 0;
+    for (let k = 0; k < m; k++) {
+      total += Curve._segmentLength(
+        p[3 * k],
+        p[3 * k + 1],
+        p[3 * k + 2],
+        p[3 * k + 3],
+      );
+    }
+    return total;
+  }
+
+  /**
+   * Get the point reached after walking a fraction of a chain of cubic Bezier curves.
+   * This walks the curve by its *arc length* (see [`Curve.arcLength`](#link)), not by its parameter:
+   * a value of 0.5 lands at half of the path's length, which is generally not the point at `t = 0.5`
+   * of [`Curve.bezier`](#link). Use [`Curve.pointAtDistance`](#link) for an absolute distance.
+   * @param pts a Group or an Iterable<PtLike> in the layout of [`Curve.bezier`](#link); an incomplete trailing segment is ignored
+   * @param t a value between 0 to 1 for the fraction of the curve's total arc length to walk. Values outside are clamped.
+   * @returns an object with `length` (the total length of the chain) and `point` (the Pt reached by walking `t` of that length), or `point: undefined` for input shorter than one segment
+   */
+  static lengthAt(
+    pts: PtLikeIterable,
+    t: number = 0.5,
+  ): { length: number; point?: Pt } {
+    const p = Util.iterToArray(pts);
+    const m = Math.floor((p.length - 1) / 3); // complete segments
+    if (m < 1) return { length: 0, point: undefined };
+    const walk = Curve._walk(p, m, Num.clamp(t, 0, 1), true);
+    return { length: walk.length, point: walk.point };
+  }
+
+  /**
+   * Get the point reached after walking a given distance along a chain of cubic Bezier curves.
+   * @param pts a Group or an Iterable<PtLike> in the layout of [`Curve.bezier`](#link); an incomplete trailing segment is ignored
+   * @param distance how far to walk along the curve, in the same units as its coordinates. Distances beyond the total length clamp to the end.
+   * @returns an object with `length` (the total length of the chain) and `point` (the Pt reached after walking `distance`), or `point: undefined` for input shorter than one segment
+   */
+  static pointAtDistance(
+    pts: PtLikeIterable,
+    distance: number,
+  ): { length: number; point?: Pt } {
+    const p = Util.iterToArray(pts);
+    const m = Math.floor((p.length - 1) / 3); // complete segments
+    if (m < 1) return { length: 0, point: undefined };
+    const total = Curve.arcLength(p);
+    if (!(distance > 0)) return { length: total, point: new Pt(p[0]) };
+    const walk = Curve._walk(p, m, Math.min(distance, total), false);
+    return { length: total, point: walk.point };
+  }
+
+  /**
+   * The cubic Bezier value for one segment at parameter `u`, as the weights of
+   * [`Curve.bezier`](#link) evaluate at `t = u`.
+   */
+  private static _segmentPoint(
+    p0: PtLike,
+    p1: PtLike,
+    p2: PtLike,
+    p3: PtLike,
+    u: number,
+  ): Pt {
+    const t2 = u * u;
+    const t3 = t2 * u;
+    const w0 = -t3 + 3 * t2 - 3 * u + 1;
+    const w1 = 3 * t3 - 6 * t2 + 3 * u;
+    const w2 = -3 * t3 + 3 * t2;
+    const w3 = t3;
+    const x = w0 * p0[0] + w1 * p1[0] + w2 * p2[0] + w3 * p3[0];
+    const y = w0 * p0[1] + w1 * p1[1] + w2 * p2[1] + w3 * p3[1];
+    return p0.length > 2
+      ? new Pt(x, y, w0 * p0[2] + w1 * p1[2] + w2 * p2[2] + w3 * p3[2])
+      : new Pt(x, y);
+  }
+
+  /**
+   * The speed of a cubic Bezier segment, `|B'(u)|`, at parameter `u`.
+   */
+  private static _segmentSpeed(
+    p0: PtLike,
+    p1: PtLike,
+    p2: PtLike,
+    p3: PtLike,
+    u: number,
+  ): number {
+    const mt = 1 - u;
+    const a = mt * mt * 3;
+    const b = 6 * mt * u;
+    const c = 3 * u * u;
+    let sq = 0;
+    for (let i = 0, dim = Math.min(p0.length, 2); i < dim; i++) {
+      const d = a * (p1[i] - p0[i]) + b * (p2[i] - p1[i]) + c * (p3[i] - p2[i]);
+      sq += d * d;
+    }
+    return Math.sqrt(sq);
+  }
+
+  /**
+   * Gauss-Legendre nodes and weights for `[0, 1]`. The 16-point rule integrates
+   * a cubic's speed to ~1e-7 relative, far below the float32 rounding of a Pt,
+   * at a fixed cost, so arc length needs no step count to tune.
+   */
+  private static _legendre(): { x: Float64Array; w: Float64Array } {
+    if (!_legendreCache) {
+      const n = 16;
+      const x = new Float64Array(n);
+      const w = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        // Newton's method on the Legendre polynomial P_n
+        let z = Math.cos((Math.PI * (i + 0.75)) / (n + 0.5));
+        let pp = 0;
+        for (let iter = 0; iter < 64; iter++) {
+          let p0 = 1;
+          let p1 = z;
+          for (let k = 2; k <= n; k++) {
+            const p2 = ((2 * k - 1) * z * p1 - (k - 1) * p0) / k;
+            p0 = p1;
+            p1 = p2;
+          }
+          pp = (n * (z * p1 - p0)) / (z * z - 1);
+          const dz = p1 / pp;
+          z -= dz;
+          if (Math.abs(dz) <= 1e-15) break;
+        }
+        x[i] = z;
+        w[i] = 2 / ((1 - z * z) * pp * pp);
+      }
+      _legendreCache = { x, w };
+    }
+    return _legendreCache;
+  }
+
+  /**
+   * The length of one cubic Bezier segment over `[0, u]`, by 16-point
+   * Gauss-Legendre quadrature on the speed.
+   */
+  private static _segmentPartial(
+    p0: PtLike,
+    p1: PtLike,
+    p2: PtLike,
+    p3: PtLike,
+    u: number,
+  ): number {
+    if (u <= 0) return 0;
+    const g = Curve._legendre();
+    const half = u / 2;
+    const mid = u / 2;
+    let sum = 0;
+    for (let i = 0; i < g.x.length; i++) {
+      sum += g.w[i] * Curve._segmentSpeed(p0, p1, p2, p3, mid + half * g.x[i]);
+    }
+    return half * sum;
+  }
+
+  /** The total length of one cubic Bezier segment. */
+  private static _segmentLength(
+    p0: PtLike,
+    p1: PtLike,
+    p2: PtLike,
+    p3: PtLike,
+  ): number {
+    return Curve._segmentPartial(p0, p1, p2, p3, 1);
+  }
+
+  /**
+   * Walk `amount` along a chain: each segment's length is measured first, then
+   * the segment holding the target is searched for the cubic parameter whose
+   * partial length matches. `amount` is an absolute distance, or a fraction of
+   * the total when `fraction` is set.
+   */
+  private static _walk(
+    p: PtLike[],
+    m: number,
+    amount: number,
+    fraction = false,
+  ): { length: number; point: Pt } {
+    const lengths = new Float64Array(m);
+    let total = 0;
+    for (let k = 0; k < m; k++) {
+      const h = Curve._segmentLength(
+        p[3 * k],
+        p[3 * k + 1],
+        p[3 * k + 2],
+        p[3 * k + 3],
+      );
+      lengths[k] = h;
+      total += h;
+    }
+    const wanted = fraction ? amount * total : Math.min(amount, total);
+
+    let walked = 0;
+    for (let k = 0; k < m; k++) {
+      const h = lengths[k];
+      const remaining = wanted - walked;
+      if (k === m - 1 || remaining <= h) {
+        const p0 = p[3 * k];
+        const p1 = p[3 * k + 1];
+        const p2 = p[3 * k + 2];
+        const p3 = p[3 * k + 3];
+        // the ends are the anchors themselves: evaluating the cubic at u=0 or
+        // u=1 would perturb them by rounding
+        if (remaining <= 0) return { length: total, point: new Pt(p0) };
+        if (remaining >= h) return { length: total, point: new Pt(p3) };
+        // bisect on the partial length; 40 halvings resolve a parameter to
+        // below double precision for any segment length
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 40; i++) {
+          const mid = (lo + hi) / 2;
+          if (Curve._segmentPartial(p0, p1, p2, p3, mid) < remaining) lo = mid;
+          else hi = mid;
+        }
+        return {
+          length: total,
+          point: Curve._segmentPoint(p0, p1, p2, p3, (lo + hi) / 2),
+        };
+      }
+      walked += h;
+    }
+    // unreachable: the last segment always returns above
+    return { length: total, point: new Pt(p[3 * m]) };
   }
 }

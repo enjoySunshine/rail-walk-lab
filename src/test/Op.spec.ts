@@ -681,6 +681,106 @@ describe("Curve", () => {
     );
     expect(warning).toHaveBeenCalled();
   });
+
+  // The rail in the rail-walk lab: anchors (0,0), (0,3), (1,3), (4,0), drawn
+  // as one cubic with the middle two as handles. Its chord is 4 and its path
+  // length is 6.5611, so the parameter midpoint and the length midpoint differ.
+  const rail = () =>
+    Group.fromArray([
+      [0, 0],
+      [0, 3],
+      [1, 3],
+      [4, 0],
+    ]);
+
+  it("measures a Bezier's arc length independently of its step count", () => {
+    expect(Curve.arcLength(rail())).toBeCloseTo(6.5611, 4);
+    // the polyline that `Curve.bezier` samples underestimates the true length
+    // until its steps are dense; arcLength does not depend on that
+    for (const steps of [10, 20, 100, 1000]) {
+      const sampled = Curve.bezier(rail(), steps);
+      const polyline = Polygon.perimeter(sampled, false).total;
+      expect(polyline).toBeLessThan(Curve.arcLength(rail()));
+      expect(Curve.arcLength(rail()) - polyline).toBeLessThan(0.02);
+    }
+  });
+
+  it("walks a Bezier by distance, not by parameter", () => {
+    const r = rail();
+    const walked = Curve.pointAtDistance(r, 2);
+    expect(walked.length).toBeCloseTo(6.5611, 4);
+    expect(walked.point![0]).toBeCloseTo(0.3333, 4);
+    expect(walked.point![1]).toBeCloseTo(1.9485, 4);
+    // the parameter midpoint of this rail is elsewhere; a half-length walk is
+    // not the same point, and lands further along x
+    const half = Curve.lengthAt(r, 0.5);
+    expect(half.length).toBeCloseTo(6.5611, 4);
+    expect(half.point![0]).toBeCloseTo(1.4783, 4);
+    expect(half.point![1]).toBeCloseTo(2.0798, 4);
+    expect(half.point![0]).toBeGreaterThan(walked.point![0]);
+    expect(Curve.bezier(r, 2)[1]).toEqual(new Pt(0.875, 2.25)); // parameter midpoint
+  });
+
+  it("clamps walks to the curve and handles degenerate input", () => {
+    const r = rail();
+    // walking zero distance returns the anchors exactly, not an evaluated
+    // parameter that rounds off them
+    expect(values(Curve.lengthAt(r, 0).point!)).toEqual([0, 0]);
+    expect(values(Curve.pointAtDistance(r, -1).point!)).toEqual([0, 0]);
+    expect(Curve.lengthAt(r, 1).point).toEqual(
+      Curve.pointAtDistance(r, 100).point,
+    );
+    expect(Curve.lengthAt(r, 1).point!.x).toBeCloseTo(4, 4);
+    expect(Curve.lengthAt(r, 4).point!.x).toBeCloseTo(4, 4);
+    // a straight-line cubic measures its chord exactly
+    expect(
+      Curve.arcLength(
+        Group.fromArray([
+          [0, 0],
+          [1, 0],
+          [2, 0],
+          [3, 0],
+        ]),
+      ),
+    ).toBeCloseTo(3, 6);
+    // incomplete and empty chains have no length
+    expect(
+      Curve.arcLength(
+        Group.fromArray([
+          [0, 0],
+          [1, 1],
+        ]),
+      ),
+    ).toBe(0);
+    expect(Curve.arcLength(new Group())).toBe(0);
+    expect(Curve.lengthAt(Group.fromArray([[0, 0]]), 0.5)).toEqual({
+      length: 0,
+      point: undefined,
+    });
+    expect(Curve.pointAtDistance(Group.fromArray([[0, 0]]), 1)).toEqual({
+      length: 0,
+      point: undefined,
+    });
+    // multi-segment chains walk across segment boundaries and support 3D
+    const chain = Group.fromArray([
+      [0, 0],
+      [0, 2],
+      [2, 2],
+      [2, 0],
+      [4, 0],
+      [4, 2],
+      [6, 2],
+    ]);
+    expect(Curve.arcLength(chain)).toBeGreaterThan(0);
+    expect(Curve.lengthAt(chain, 1).point!.x).toBeCloseTo(6, 4);
+    const chain3d = Group.fromArray([
+      [0, 0, 0],
+      [0, 2, 2],
+      [2, 2, 2],
+      [2, 0, 0],
+    ]);
+    expect(Curve.lengthAt(chain3d, 0.5).point!.length).toBe(3);
+  });
 });
 
 describe("Curve fast paths match the step-function reference", () => {
